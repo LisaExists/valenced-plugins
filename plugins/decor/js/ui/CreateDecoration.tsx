@@ -4,6 +4,7 @@ import { Design } from '@valenced/discord/design'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { errorMessage } from '../api'
+import { RAW_SKU_ID } from '../constants'
 import { getAuthSnapshot } from '../stores/auth'
 import { createDecoration } from '../stores/currentUser'
 import { pickPngDecoration, uploadUriForPlatform } from '../utils/imagePicker'
@@ -26,6 +27,7 @@ export default function CreateDecoration({
 	onCreated: () => void
 	accountId: string
 }) {
+	const { Button, Text, TextInput } = Design
 	const [asset, setAsset] = useState<NewDecoration | null>(null)
 	const [name, setName] = useState('')
 	const [busy, setBusy] = useState(false)
@@ -71,28 +73,26 @@ export default function CreateDecoration({
 			contentContainerStyle={styles.container}
 			keyboardShouldPersistTaps="handled"
 		>
-			<Design.Button
+			<Button
 				text="Back to decorations"
 				variant="secondary"
 				disabled={busy}
 				onPress={onBack}
 			/>
-			<Design.Text variant="heading-lg/bold">Create a decoration</Design.Text>
+			<Text variant="heading-lg/semibold">Create a decoration</Text>
 			<View style={styles.preview}>
 				<DecorationImage
-					decoration={asset ? { asset: asset.uri, skuId: '11497119' } : null}
+					decoration={asset ? { asset: asset.uri, skuId: RAW_SKU_ID } : null}
 				/>
-				<Design.Text>
-					{asset ? asset.fileName : 'Choose a PNG or APNG image'}
-				</Design.Text>
+				<Text>{asset ? asset.fileName : 'Choose a PNG or APNG image'}</Text>
 			</View>
-			<Design.Button
+			<Button
 				text={asset ? 'Choose a different image' : 'Select image'}
 				variant="secondary"
 				disabled={busy}
 				onPress={() => void selectImage()}
 			/>
-			<Design.TextInput
+			<TextInput
 				label="Name / alternate text"
 				value={name}
 				onChange={setName}
@@ -100,24 +100,22 @@ export default function CreateDecoration({
 				placeholder="Companion Cube"
 				isDisabled={busy}
 			/>
-			<Design.Text style={styles.note}>
+			<Text style={styles.note}>
 				PNG and APNG files are accepted. The upload is held for review before it
 				becomes selectable.
-			</Design.Text>
-			{error ? <Design.Text>{error}</Design.Text> : null}
+			</Text>
+			{error ? <Text>{error}</Text> : null}
 			{complete ? (
-				<Design.Text>
-					Upload complete. Your decoration is pending review.
-				</Design.Text>
+				<Text>Upload complete. Your decoration is pending review.</Text>
 			) : null}
 			<View style={styles.buttons}>
-				<Design.Button
+				<Button
 					text="Cancel"
 					variant="tertiary"
 					disabled={busy}
 					onPress={onBack}
 				/>
-				<Design.Button
+				<Button
 					text="Upload"
 					variant="primary"
 					disabled={!asset || !name.trim() || busy || complete}

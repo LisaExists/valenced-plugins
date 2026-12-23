@@ -6,11 +6,12 @@
  */
 
 import { Dispatcher } from '@valenced/discord/common/flux'
-import { getStore, onFluxEventDispatched } from '@valenced/discord/flux'
+import { onFluxEventDispatched, withStoreName } from '@valenced/discord/flux'
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { after, instead } from '@valenced/patcher'
-import { CDN_BASE, DECOR_SKU_ID } from '../constants'
+import { Platform } from 'react-native'
+import { CDN_BASE, DECOR_SKU_ID, RAW_SKU_ID } from '../constants'
 import {
 	activateAccount,
 	getAuthSnapshot,
@@ -61,6 +62,14 @@ interface DecorationMediaResolver {
 	getAvatarDecorationURL(options: DecorationMediaOptions): string | undefined
 }
 
+interface AvatarDecorationUtils {
+	isAnimatedAvatarDecoration(
+		avatarDecoration?: { asset?: string | null } | null,
+	): boolean
+}
+
+const RAW_URI_PATTERN = /^(?:https?:|file:|content:|data:|ph:)/i
+
 function isRecord(value: unknown): value is AnyRecord {
 	return value !== null && typeof value === 'object'
 }
@@ -80,16 +89,19 @@ function assetOf(decoration: Decoration): string {
 function installNativeAvatarDecoration(
 	cleanup: Cleanup,
 	logger: LogLike,
+	onCurrentAccount: (accountId: string) => void,
 ): void {
-	const nativeDecorations = new Map<string, {
-		avatarDecoration: NativeUser['avatarDecoration']
-		avatarDecorationData: NativeUser['avatarDecorationData']
-	}>()
+	const nativeDecorations = new Map<
+		string,
+		{
+			avatarDecoration: NativeUser['avatarDecoration']
+			avatarDecorationData: NativeUser['avatarDecorationData']
+		}
+	>()
 	const knownUsers = new Map<string, NativeUser>()
 	let userStore: UserStoreLike | undefined
 	let resolverReady = false
 	let disposed = false
-	let unpatchUserStore: (() => void)[] = []
 
 	const isValidAsset = (asset: unknown): asset is string =>
 		typeof asset === 'string' && /^(?:a_)?[a-f0-9]{8,128}$/i.test(asset)
@@ -139,18 +151,27 @@ function installNativeAvatarDecoration(
 	}
 
 	const dispatchUserUpdate = (user: NativeUser): void => {
-		try {
-			void Dispatcher.dispatch({ type: 'USER_UPDATE', user }).catch(error => {
+		const dispatch = (type: 'USER_UPDATE' | 'CURRENT_USER_UPDATE') => {
+			try {
+				void Dispatcher.dispatch({ type, user }).catch(error => {
+					logger.warn(
+						`Could not refresh native avatar decoration for user ${user.id}: ${
+							error instanceof Error ? error.message : 'dispatch failed'
+						}`,
+					)
+				})
+			} catch (error) {
 				logger.warn(
-					'Could not refresh native avatar decoration for user ' + user.id + ': ' +
-					(error instanceof Error ? error.message : 'dispatch failed'),
+					`Could not refresh native avatar decoration for user ${user.id}: ${
+						error instanceof Error ? error.message : 'dispatch failed'
+					}`,
 				)
-			})
-		} catch (error) {
-			logger.warn(
-				'Could not refresh native avatar decoration for user ' + user.id + ': ' +
-				(error instanceof Error ? error.message : 'dispatch failed'),
-			)
+			}
+		}
+
+		dispatch('USER_UPDATE')
+		if (user.id === getAuthSnapshot().accountId) {
+			dispatch('CURRENT_USER_UPDATE')
 		}
 	}
 
@@ -163,60 +184,82 @@ function installNativeAvatarDecoration(
 			dispatchUserUpdate(user)
 		} catch (error) {
 			logger.warn(
-				'Could not apply native avatar decoration for user ' + id + ': ' +
-				(error instanceof Error ? error.message : 'unknown error'),
+				'Could not apply native avatar decoration for user ' +
+					id +
+					': ' +
+					(error instanceof Error ? error.message : 'unknown error'),
 			)
 		}
 	}
 
 	cleanup(
-		getStore<UserStoreLike>('UserStore', store => {
-			if (disposed) return
-			userStore = store
+		getModules(
+			withStoreName<UserStoreLike>('UserStore'),
+			store => {
+				if (disposed) return
+				userStore = store
 
-			const unpatchGetUser = after(store, 'getUser', user => {
-				if (!user) return user
-				try {
-					return applyPluginDecoration(user)
-				} catch (error) {
-					logger.warn(
-						'Could not decorate UserStore result: ' +
-						(error instanceof Error ? error.message : 'unknown error'),
+				const unpatchGetUser = after(store, 'getUser', user => {
+					if (!user) return user
+					try {
+						return applyPluginDecoration(user)
+					} catch (error) {
+						logger.warn(
+							`Could not decorate UserStore result: ${
+								error instanceof Error ? error.message : 'unknown error'
+							}`,
+						)
+						return user
+					}
+				})
+				cleanup(unpatchGetUser)
+
+				// You Bar builds may retrieve the signed-in user through this method
+				// instead of getUser(currentUserId).
+				if (typeof store.getCurrentUser === 'function') {
+					const unpatchGetCurrentUser = after(
+						store as UserStoreLike & {
+							getCurrentUser(): NativeUser | undefined
+						},
+						'getCurrentUser',
+						user => {
+							if (!user) return user
+							try {
+								return applyPluginDecoration(user)
+							} catch (error) {
+								logger.warn(
+									`Could not decorate current UserStore result: ${
+										error instanceof Error ? error.message : 'unknown error'
+									}`,
+								)
+								return user
+							}
+						},
 					)
-					return user
-				}
-			})
-			unpatchUserStore.push(unpatchGetUser)
-			cleanup(unpatchGetUser)
+					cleanup(unpatchGetCurrentUser)
 
-			// You Bar builds may retrieve the signed-in user through this method
-			// instead of getUser(currentUserId).
-			if (typeof store.getCurrentUser === 'function') {
-				const unpatchGetCurrentUser = after(
-					store as UserStoreLike & { getCurrentUser(): NativeUser | undefined },
-					'getCurrentUser',
-					user => {
-						if (!user) return user
-						try {
-							return applyPluginDecoration(user)
-						} catch (error) {
-							logger.warn(
-								'Could not decorate current UserStore result: ' +
-								(error instanceof Error ? error.message : 'unknown error'),
-							)
-							return user
+					try {
+						const currentUser = store.getCurrentUser()
+						if (currentUser && isValidUserId(currentUser.id)) {
+							knownUsers.set(currentUser.id, currentUser)
+							onCurrentAccount(currentUser.id)
 						}
-					},
-				)
-				unpatchUserStore.push(unpatchGetCurrentUser)
-				cleanup(unpatchGetCurrentUser)
-			}
+					} catch (error) {
+						logger.warn(
+							`Could not inspect current user from UserStore: ${
+								error instanceof Error ? error.message : 'unknown error'
+							}`,
+						)
+					}
+				}
 
-			if (resolverReady) {
-				for (const id of getCachedUserDecorationIds()) refreshNativeUser(id)
-			}
-			logger.log('Decor native UserStore hooks attached.')
-		}),
+				if (resolverReady) {
+					for (const id of getCachedUserDecorationIds()) refreshNativeUser(id)
+				}
+				logger.log('Decor native UserStore hooks attached.')
+			},
+			{ max: 1 },
+		),
 	)
 
 	cleanup(
@@ -225,12 +268,13 @@ function installNativeAvatarDecoration(
 			exports => {
 				if (disposed) return
 				const namespace = exports as AnyRecord
-				const resolver = (
-					typeof namespace.getAvatarDecorationURL === 'function'
-						? namespace
-						: namespace.default
-				) as unknown as DecorationMediaResolver | undefined
-				if (!resolver || typeof resolver.getAvatarDecorationURL !== 'function') {
+				const resolver = (typeof namespace.getAvatarDecorationURL === 'function'
+					? namespace
+					: namespace.default) as unknown as DecorationMediaResolver | undefined
+				if (
+					!resolver ||
+					typeof resolver.getAvatarDecorationURL !== 'function'
+				) {
 					logger.warn('Decor found an invalid native avatar media resolver.')
 					return
 				}
@@ -245,9 +289,15 @@ function installNativeAvatarDecoration(
 							if (!isValidAsset(decoration.asset))
 								return Reflect.apply(original, this, args)
 							const parts = decoration.asset.split('_')
-							if (!options?.canAnimate && parts[0] === 'a')
-								parts.shift()
-							return CDN_BASE + '/' + parts.join('_') + '.png'
+							if (!options?.canAnimate && parts[0] === 'a') parts.shift()
+							return `${CDN_BASE}/${parts.join('_')}.png`
+						}
+						if (
+							decoration?.skuId === RAW_SKU_ID &&
+							typeof decoration.asset === 'string' &&
+							RAW_URI_PATTERN.test(decoration.asset)
+						) {
+							return decoration.asset
 						}
 						return Reflect.apply(original, this, args)
 					},
@@ -258,7 +308,31 @@ function installNativeAvatarDecoration(
 				for (const id of getCachedUserDecorationIds()) refreshNativeUser(id)
 				logger.log('Decor native avatar media resolver attached.')
 			},
-			{ returnNamespace: true, max: 1 },
+			{ max: 1 },
+		),
+	)
+
+	cleanup(
+		getModules(
+			withProps<AvatarDecorationUtils>('isAnimatedAvatarDecoration'),
+			utils => {
+				if (disposed || typeof utils.isAnimatedAvatarDecoration !== 'function')
+					return
+				cleanup(
+					instead(utils, 'isAnimatedAvatarDecoration', function (args, orig) {
+						const [avatarDecoration] = args
+						if (
+							Platform.OS === 'ios' &&
+							typeof avatarDecoration?.asset === 'string' &&
+							avatarDecoration.asset.startsWith('file://')
+						) {
+							return true
+						}
+						return Reflect.apply(orig, this, args)
+					}),
+				)
+			},
+			{ max: 1 },
 		),
 	)
 
@@ -274,7 +348,8 @@ function installNativeAvatarDecoration(
 				user &&
 				isValidUserId(user.id) &&
 				user.avatarDecoration?.skuId !== DECOR_SKU_ID &&
-				(nativeDecorations.has(user.id) || isValidAsset(getUserDecorationAsset(user.id)))
+				(nativeDecorations.has(user.id) ||
+					isValidAsset(getUserDecorationAsset(user.id)))
 			) {
 				nativeDecorations.set(user.id, {
 					avatarDecoration: user.avatarDecoration,
@@ -293,13 +368,13 @@ function installNativeAvatarDecoration(
 				restoreNativeDecoration(user)
 				dispatchUserUpdate(user)
 			} catch {
-				logger.warn('Could not restore native avatar decoration for user ' + id + '.')
+				logger.warn(
+					`Could not restore native avatar decoration for user ${id}.`,
+				)
 			}
 		}
 		knownUsers.clear()
 		nativeDecorations.clear()
-		unpatchUserStore.forEach(unpatch => unpatch())
-		unpatchUserStore = []
 		userStore = undefined
 		resolverReady = false
 	})
@@ -329,8 +404,14 @@ const PREFETCH: Record<
 	string,
 	{ ids: (payload: AnyRecord) => unknown[]; immediate?: boolean }
 > = {
-	USER_PROFILE_MODAL_OPEN: { ids: payload => [payload.userId], immediate: true },
-	USER_PROFILE_FETCH_START: { ids: payload => [payload.userId], immediate: true },
+	USER_PROFILE_MODAL_OPEN: {
+		ids: payload => [payload.userId],
+		immediate: true,
+	},
+	USER_PROFILE_FETCH_START: {
+		ids: payload => [payload.userId],
+		immediate: true,
+	},
 	USER_PROFILE_FETCH_SUCCESS: {
 		ids: payload => [
 			isRecord(payload.userProfile) && isRecord(payload.userProfile.user)
@@ -342,6 +423,8 @@ const PREFETCH: Record<
 		immediate: true,
 	},
 	LOAD_MESSAGES_SUCCESS: { ids: messageAuthorIds, immediate: true },
+	LOAD_MESSAGES_AROUND_SUCCESS: { ids: messageAuthorIds, immediate: true },
+	TYPING_START: { ids: payload => [payload.userId] },
 	MESSAGE_CREATE: {
 		ids: payload => [
 			isRecord(payload.message) && isRecord(payload.message.author)
@@ -378,7 +461,17 @@ export function installDiscordIntegration(
 		flushUserDecorations()
 		setPersistHandler(undefined)
 	})
-	installNativeAvatarDecoration(cleanup, logger)
+	const syncAccount = (accountId: string | null): void => {
+		if (getCurrentUserState().accountId !== accountId)
+			resetCurrentUser(accountId)
+		activateAccount(accountId)
+		if (!accountId) return
+		queueUserDecorations([accountId], true)
+		if (getAuthSnapshot().token)
+			void refreshCurrentUser().catch(() => undefined)
+	}
+
+	installNativeAvatarDecoration(cleanup, logger, syncAccount)
 
 	cleanup(clearUserDecorations)
 	cleanup(() => resetCurrentUser(null))
@@ -390,8 +483,9 @@ export function installDiscordIntegration(
 				if (isRecord(payload)) handler(payload)
 			} catch (error) {
 				logger.warn(
-					'Decor event handler failed: ' +
-					(error instanceof Error ? error.message : 'unknown error'),
+					`Decor event handler failed: ${
+						error instanceof Error ? error.message : 'unknown error'
+					}`,
 				)
 			}
 			return payload
@@ -401,15 +495,6 @@ export function installDiscordIntegration(
 		const user = isRecord(payload?.user) ? payload.user : undefined
 		const id = user?.id ?? payload?.userId
 		return typeof id === 'string' ? id : null
-	}
-
-	const syncAccount = (accountId: string | null): void => {
-		if (getCurrentUserState().accountId !== accountId)
-			resetCurrentUser(accountId)
-		activateAccount(accountId)
-		if (!accountId) return
-		if (getAuthSnapshot().token)
-			void refreshCurrentUser().catch(() => undefined)
 	}
 
 	cleanup(
@@ -422,7 +507,9 @@ export function installDiscordIntegration(
 		cleanup(
 			onFluxEventDispatched(
 				type,
-				safe(payload => queueUserDecorations(spec.ids(payload), spec.immediate)),
+				safe(payload =>
+					queueUserDecorations(spec.ids(payload), spec.immediate),
+				),
 			),
 		)
 

@@ -27,7 +27,7 @@ export function getDecorationUri(
 	}
 	if (
 		decoration.skuId === RAW_SKU_ID &&
-		/^(?:https?:|file:|content:|data:)/i.test(decoration.asset)
+		/^(?:https?:|file:|content:|data:|ph:)/i.test(decoration.asset)
 	)
 		return decoration.asset
 	return undefined

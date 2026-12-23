@@ -33,7 +33,12 @@ function emit(): void {
 function displayNameOf(user: unknown): string | undefined {
 	if (!user || typeof user !== 'object') return undefined
 	const record = user as AnyRecord
-	for (const value of [record.globalName, record.displayName, record.username, record.tag]) {
+	for (const value of [
+		record.globalName,
+		record.displayName,
+		record.username,
+		record.tag,
+	]) {
 		if (typeof value === 'string' && value.trim()) return value.trim()
 	}
 	return undefined
@@ -47,22 +52,23 @@ function readStore(id: string): string | undefined {
 	}
 }
 
+interface UserActionCreators {
+	getUser(id: string): Promise<unknown>
+	fetchCurrentUser: unknown
+}
+
 // Discord's user action creators: getUser(id) fetches a user that isn't cached.
 // Not cached on failure, so a later call can look again.
 function getFetcher(): ((id: string) => Promise<unknown>) | undefined {
-	const [found] = lookupModule(withProps('getUser', 'fetchCurrentUser'), {
-		returnNamespace: true,
-		initialize: false,
-	})
-	const module = found as AnyRecord | undefined
-	for (const target of [module?.default, module]) {
-		if (
-			target &&
-			typeof target.getUser === 'function' &&
-			typeof target.fetchCurrentUser === 'function'
-		)
-			return id => target.getUser(id)
-	}
+	const [found] = lookupModule(
+		withProps<UserActionCreators>('getUser', 'fetchCurrentUser'),
+	)
+	if (
+		found &&
+		typeof found.getUser === 'function' &&
+		typeof found.fetchCurrentUser === 'function'
+	)
+		return id => found.getUser(id)
 	return undefined
 }
 
@@ -117,5 +123,7 @@ export function useUsernames(ids: readonly string[]): string[] {
 	useEffect(() => {
 		ensureUsernames(key ? key.split(',') : [])
 	}, [key])
-	return ids.map(id => names.get(id) ?? readStore(id) ?? 'Loading display name…')
+	return ids.map(
+		id => names.get(id) ?? readStore(id) ?? 'Loading display name…',
+	)
 }

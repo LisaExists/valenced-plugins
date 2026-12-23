@@ -152,7 +152,9 @@ export function setUserDecorationAsset(id: string, asset: string | null): void {
  * Read a user's Decor selection from plugin-local state. The hook subscribes
  * by user ID; it never reads from or writes to Discord's user/profile objects.
  */
-export function useUserDecorationAsset(userId: string | null): string | null | undefined {
+export function useUserDecorationAsset(
+	userId: string | null,
+): string | null | undefined {
 	const subscribe = useCallback(
 		(listener: () => void) =>
 			userId ? subscribeUserDecoration(userId, listener) : () => undefined,
@@ -209,7 +211,7 @@ async function run(ids: string[], requestGeneration: number): Promise<void> {
 		const response = await getUsersDecorations(ids)
 		if (generation !== requestGeneration) return
 		for (const id of ids) {
-			const asset = Object.prototype.hasOwnProperty.call(response, id) ? response[id] : null
+			const asset = Object.hasOwn(response, id) ? response[id] : null
 			remember(id, asset)
 		}
 	} catch (error) {

@@ -57,15 +57,14 @@ function toast(
 ): void {
 	try {
 		ToastActionCreators.open('decor', { text, variant })
-	} catch {
-
-	}
+	} catch {}
 }
 
 function openAlert(title: string, content: string, actions: ReactNode): void {
+	const { AlertModal } = Design
 	AlertActionCreators.openAlert(
 		'decor-alert',
-		<Design.AlertModal title={title} content={content} actions={actions} />,
+		<AlertModal title={title} content={content} actions={actions} />,
 	)
 }
 
@@ -82,6 +81,7 @@ function DecorationTile({
 	onPress: () => void
 	onLongPress?: () => void
 }) {
+	const { Card, Text } = Design
 	const label = decoration?.alt || 'Unnamed decoration'
 	const unavailable = decoration?.reviewed === false
 	return (
@@ -94,7 +94,7 @@ function DecorationTile({
 			onLongPress={onLongPress}
 			style={({ pressed }) => [styles.tile, pressed ? { opacity: 0.72 } : null]}
 		>
-			<Design.Card
+			<Card
 				variant={selected ? 'primary' : 'secondary'}
 				border={selected ? 'strong' : 'faint'}
 			>
@@ -114,20 +114,19 @@ function DecorationTile({
 							justifyContent: 'center',
 						}}
 					>
-						<Design.Text>None</Design.Text>
+						<Text>None</Text>
 					</View>
 				)}
-			</Design.Card>
-			<Design.Text numberOfLines={2}>{decoration ? label : 'None'}</Design.Text>
-			{selected ? <Design.Text variant="eyebrow">Selected</Design.Text> : null}
-			{unavailable ? (
-				<Design.Text variant="eyebrow">Pending review</Design.Text>
-			) : null}
+			</Card>
+			<Text numberOfLines={2}>{decoration ? label : 'None'}</Text>
+			{selected ? <Text variant="eyebrow">Selected</Text> : null}
+			{unavailable ? <Text variant="eyebrow">Pending review</Text> : null}
 		</Pressable>
 	)
 }
 
 export default function DecorSettings() {
+	const { AlertActionButton, Button, Card, TableRowGroup, Text } = Design
 	const auth = useAuthSnapshot()
 	const current = useCurrentUserState()
 	const [accountName] = useUsernames(auth.accountId ? [auth.accountId] : [])
@@ -180,13 +179,8 @@ export default function DecorSettings() {
 		openAlert(
 			'Log out of Decor?',
 			'This removes the Decor token stored for this Discord account.',
-			<View style={styles.buttons}>
-				<Design.AlertActionButton
-					text="Cancel"
-					variant="tertiary"
-					onPress={() => AlertActionCreators.dismissAlert('decor-alert')}
-				/>
-				<Design.AlertActionButton
+			<>
+				<AlertActionButton
 					text="Log out"
 					variant="destructive"
 					onPress={() => {
@@ -201,7 +195,12 @@ export default function DecorSettings() {
 						AlertActionCreators.dismissAlert('decor-alert')
 					}}
 				/>
-			</View>,
+				<AlertActionButton
+					text="Cancel"
+					variant="secondary"
+					onPress={() => AlertActionCreators.dismissAlert('decor-alert')}
+				/>
+			</>,
 		)
 
 	const onSelect = async (decoration: Decoration | null) => {
@@ -235,13 +234,8 @@ export default function DecorSettings() {
 		openAlert(
 			'Delete decoration?',
 			`Delete “${decoration.alt || 'Unnamed decoration'}”? This cannot be undone.`,
-			<View style={styles.buttons}>
-				<Design.AlertActionButton
-					text="Cancel"
-					variant="tertiary"
-					onPress={() => AlertActionCreators.dismissAlert('decor-alert')}
-				/>
-				<Design.AlertActionButton
+			<>
+				<AlertActionButton
 					text="Delete"
 					variant="destructive"
 					onPress={() => {
@@ -256,7 +250,12 @@ export default function DecorSettings() {
 							.finally(() => setActionBusy(false))
 					}}
 				/>
-			</View>,
+				<AlertActionButton
+					text="Cancel"
+					variant="secondary"
+					onPress={() => AlertActionCreators.dismissAlert('decor-alert')}
+				/>
+			</>,
 		)
 
 	const showActions = (decoration: Decoration) => {
@@ -264,14 +263,14 @@ export default function DecorSettings() {
 		openAlert(
 			'Decoration options',
 			decoration.alt || 'Choose an action.',
-			<View style={styles.buttons}>
-				<Design.AlertActionButton
+			<>
+				<AlertActionButton
 					text="Copy hash"
 					variant="secondary"
 					onPress={() => void copyHash(decoration)}
 				/>
 				{canDelete ? (
-					<Design.AlertActionButton
+					<AlertActionButton
 						text="Delete"
 						variant="destructive"
 						onPress={() => {
@@ -280,12 +279,12 @@ export default function DecorSettings() {
 						}}
 					/>
 				) : null}
-				<Design.AlertActionButton
+				<AlertActionButton
 					text="Close"
 					variant="tertiary"
 					onPress={() => AlertActionCreators.dismissAlert('decor-alert')}
 				/>
-			</View>,
+			</>,
 		)
 	}
 
@@ -314,15 +313,15 @@ export default function DecorSettings() {
 	return (
 		<ScrollView contentContainerStyle={styles.root}>
 			<View style={styles.page}>
-				<Design.Text variant="heading-lg/bold">Decor</Design.Text>
+				<Text variant="heading-lg/semibold">Decor</Text>
 				{!authorized ? (
 					<>
-						<Design.Text>
+						<Text>
 							Authorize with Decor to browse, select, upload, and manage
 							decorations. Tokens are stored separately for each Discord
 							account.
-						</Design.Text>
-						<Design.Button
+						</Text>
+						<Button
 							text={
 								authBusy ? 'Waiting for authorization…' : 'Authorize with Decor'
 							}
@@ -334,14 +333,8 @@ export default function DecorSettings() {
 					</>
 				) : (
 					<>
-						<Design.Text variant="eyebrow">
-							Connected as {accountName}
-						</Design.Text>
-						<Design.Card
-							variant="secondary"
-							border="faint"
-							style={styles.preview}
-						>
+						<Text variant="eyebrow">Connected as {accountName}</Text>
+						<Card variant="secondary" border="faint" style={styles.preview}>
 							<DecorationImage
 								decoration={
 									current.selected
@@ -352,18 +345,18 @@ export default function DecorSettings() {
 										: null
 								}
 							/>
-							<Design.Text variant="heading-md/semibold">
+							<Text variant="heading-md/semibold">
 								{current.selected?.alt || 'No decoration selected'}
-							</Design.Text>
+							</Text>
 							{current.selected?.authorId ? (
 								<CreatedBy ids={[current.selected.authorId]} />
 							) : null}
 							{current.selected?.reviewed === false ? (
-								<Design.Text>Pending review</Design.Text>
+								<Text>Pending review</Text>
 							) : null}
-						</Design.Card>
+						</Card>
 						<View style={styles.buttons}>
-							<Design.Button
+							<Button
 								text="Presets"
 								variant="secondary"
 								disabled={current.loading || actionBusy}
@@ -372,7 +365,7 @@ export default function DecorSettings() {
 									setPage('presets')
 								}}
 							/>
-							<Design.Button
+							<Button
 								text="Create"
 								variant="secondary"
 								disabled={
@@ -387,13 +380,13 @@ export default function DecorSettings() {
 							/>
 						</View>
 						{current.decorations.some(item => item.reviewed === false) ? (
-							<Design.Text variant="eyebrow">
+							<Text variant="eyebrow">
 								A decoration is waiting for review. You can upload another after
 								it is reviewed.
-							</Design.Text>
+							</Text>
 						) : null}
 						<View style={styles.buttons}>
-							<Design.Button
+							<Button
 								text="Refresh"
 								variant="tertiary"
 								disabled={current.loading || actionBusy}
@@ -403,25 +396,21 @@ export default function DecorSettings() {
 									)
 								}
 							/>
-							<Design.Button
-								text="Log out"
-								variant="tertiary"
-								onPress={logout}
-							/>
+							<Button text="Log out" variant="tertiary" onPress={logout} />
 						</View>
 					</>
 				)}
 				{current.loading ? (
 					<View style={styles.center}>
 						<ActivityIndicator />
-						<Design.Text>Loading decorations…</Design.Text>
+						<Text>Loading decorations…</Text>
 					</View>
 				) : null}
-				{current.error ? <Design.Text>{current.error}</Design.Text> : null}
-				{error ? <Design.Text>{error}</Design.Text> : null}
+				{current.error ? <Text>{current.error}</Text> : null}
+				{error ? <Text>{error}</Text> : null}
 			</View>
 			{authorized && !current.loading ? (
-				<Design.TableRowGroup
+				<TableRowGroup
 					title="Your decorations"
 					description="Tap a reviewed item to select it. Long press for actions."
 				>
@@ -441,7 +430,7 @@ export default function DecorSettings() {
 						}
 						ListEmptyComponent={
 							<View style={styles.center}>
-								<Design.Text>You have no decorations yet.</Design.Text>
+								<Text>You have no decorations yet.</Text>
 							</View>
 						}
 						renderItem={({ item }) => (
@@ -454,15 +443,11 @@ export default function DecorSettings() {
 							/>
 						)}
 					/>
-				</Design.TableRowGroup>
+				</TableRowGroup>
 			) : null}
 			<View style={styles.footer}>
-				<Design.Text variant="eyebrow">
-					Decor · Version {PLUGIN_VERSION}
-				</Design.Text>
-				<Design.Text variant="eyebrow">
-					Service and CDN provided by Decor
-				</Design.Text>
+				<Text variant="eyebrow">Decor · Version {PLUGIN_VERSION}</Text>
+				<Text variant="eyebrow">Service and CDN provided by Decor</Text>
 			</View>
 		</ScrollView>
 	)

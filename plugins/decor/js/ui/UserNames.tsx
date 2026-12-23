@@ -10,7 +10,8 @@ export default function CreatedBy({
 	ids: readonly string[]
 	variant?: 'eyebrow'
 }) {
+	const { Text } = Design
 	const names = useUsernames(ids)
 	if (!names.length) return null
-	return <Design.Text variant={variant}>Created by {names.join(', ')}</Design.Text>
+	return <Text variant={variant}>Created by {names.join(', ')}</Text>
 }

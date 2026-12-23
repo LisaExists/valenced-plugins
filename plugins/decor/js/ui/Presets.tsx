@@ -4,6 +4,7 @@ import { Design } from '@valenced/discord/design'
 import { useEffect, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { errorMessage, getPresets } from '../api'
+import { DECOR_SKU_ID } from '../constants'
 import { getAuthSnapshot } from '../stores/auth'
 import { selectDecoration } from '../stores/currentUser'
 import DecorationImage from './DecorationImage'
@@ -27,6 +28,7 @@ export default function Presets({
 	onApplied: () => void
 	accountId: string
 }) {
+	const { Button, Card, Text } = Design
 	const [presets, setPresets] = useState<Preset[]>([])
 	const [loading, setLoading] = useState(true)
 	const [error, setError] = useState<string | null>(null)
@@ -75,17 +77,13 @@ export default function Presets({
 
 	return (
 		<ScrollView contentContainerStyle={styles.container}>
-			<Design.Button
-				text="Back to decorations"
-				variant="secondary"
-				onPress={onBack}
-			/>
-			<Design.Text variant="heading-lg/bold">Decor presets</Design.Text>
-			{loading ? <Design.Text>Loading presets…</Design.Text> : null}
+			<Button text="Back to decorations" variant="secondary" onPress={onBack} />
+			<Text variant="heading-lg/semibold">Decor presets</Text>
+			{loading ? <Text>Loading presets…</Text> : null}
 			{error ? (
 				<View style={styles.error}>
-					<Design.Text>{error}</Design.Text>
-					<Design.Button
+					<Text>{error}</Text>
+					<Button
 						text="Retry"
 						variant="secondary"
 						onPress={() => {
@@ -100,19 +98,17 @@ export default function Presets({
 				</View>
 			) : null}
 			{!loading && !error && presets.length === 0 ? (
-				<Design.Text>No presets are available right now.</Design.Text>
+				<Text>No presets are available right now.</Text>
 			) : null}
 			{presets.map(preset => (
-				<Design.Card
+				<Card
 					key={preset.id}
 					variant="secondary"
 					border="faint"
 					style={styles.preset}
 				>
-					<Design.Text variant="heading-md/semibold">{preset.name}</Design.Text>
-					{preset.description ? (
-						<Design.Text>{preset.description}</Design.Text>
-					) : null}
+					<Text variant="heading-md/semibold">{preset.name}</Text>
+					{preset.description ? <Text>{preset.description}</Text> : null}
 					<CreatedBy ids={preset.authorIds} variant="eyebrow" />
 					<FlatList
 						horizontal
@@ -120,9 +116,7 @@ export default function Presets({
 						keyExtractor={item => item.hash}
 						contentContainerStyle={styles.row}
 						showsHorizontalScrollIndicator={false}
-						ListEmptyComponent={
-							<Design.Text>This preset has no decorations.</Design.Text>
-						}
+						ListEmptyComponent={<Text>This preset has no decorations.</Text>}
 						renderItem={({ item }) => {
 							const eligible = item.reviewed !== false
 							return (
@@ -139,23 +133,21 @@ export default function Presets({
 									<DecorationImage
 										decoration={{
 											asset: `${item.animated ? 'a_' : ''}${item.hash}`,
-											skuId: '100101099111114',
+											skuId: DECOR_SKU_ID,
 										}}
 									/>
-									<Design.Text numberOfLines={2}>
-										{item.alt || 'Unnamed'}
-									</Design.Text>
+									<Text numberOfLines={2}>{item.alt || 'Unnamed'}</Text>
 									{!eligible ? (
-										<Design.Text variant="eyebrow">Unavailable</Design.Text>
+										<Text variant="eyebrow">Unavailable</Text>
 									) : null}
 									{applying === item.hash ? (
-										<Design.Text variant="eyebrow">Applying…</Design.Text>
+										<Text variant="eyebrow">Applying…</Text>
 									) : null}
 								</Pressable>
 							)
 						}}
 					/>
-				</Design.Card>
+				</Card>
 			))}
 		</ScrollView>
 	)
