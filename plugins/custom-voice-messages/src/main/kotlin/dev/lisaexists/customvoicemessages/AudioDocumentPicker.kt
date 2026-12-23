@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicReference
@@ -58,11 +60,26 @@ internal class AudioDocumentPicker(
             }
         }
 
-        return try {
+        val picked = try {
             withTimeout(PICKER_TIMEOUT_MS) { deferred.await() }
         } finally {
             pendingResult.compareAndSet(deferred, null)
-        }
+        } ?: return null
+
+        val uriString = picked["uri"] as? String ?: return picked
+        val appContext = activity.applicationContext ?: activity
+        val probed = runCatching {
+            withContext(Dispatchers.IO) {
+                AudioTranscoder.probeMetadata(appContext, uriString)
+            }
+        }.getOrNull()
+
+        if (probed == null) return picked
+        val enriched = HashMap<String, Any?>(picked)
+        if (probed.durationSecs != null) enriched["durationSecs"] = probed.durationSecs
+        if (probed.mimeType != null) enriched["mimeType"] = probed.mimeType
+        enriched["isCompatibleOpus"] = probed.isCompatibleOpus
+        return enriched
     }
 
     @Synchronized

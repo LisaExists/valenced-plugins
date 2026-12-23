@@ -2,109 +2,104 @@ package dev.lisaexists.customvoicemessages
 
 import io.github.jaredmdobson.concentus.OpusApplication
 import io.github.jaredmdobson.concentus.OpusEncoder
-import java.io.BufferedInputStream
+import java.io.Closeable
 import java.io.File
-import java.io.FileInputStream
-import java.io.IOException
-import java.io.InputStream
-import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
 import java.util.Arrays
 import kotlin.math.min
 
 /**
- * Software Opus fallback used only when Android does not expose a usable Opus encoder.
- * Concentus is a pure-Java Opus implementation; Ogg framing is written here so the
- * fallback does not depend on MediaMuxer or a native codec.
+ * Streaming pure-Java Opus encoder backed by Concentus and [OggOpusWriter].
+ *
+ * Uses complexity 5 (Opus's mobile speed/quality sweet spot, ~3-4x faster than the default
+ * complexity 10) and encodes 20 ms frames directly from streamed PCM chunks with a single
+ * frame of lookahead so the final packet receives the exact EOS flag and granule position.
  */
-internal object SoftwareOpusEncoder {
-    private const val SAMPLE_RATE = 48_000
-    private const val CHANNELS = 1
-    private const val BITRATE = 32_000
-    private const val FRAME_SAMPLES = SAMPLE_RATE / 50 // 20 ms, one Opus frame per packet
-    private const val MAX_OPUS_PACKET_BYTES = 1_275
+internal class SoftwareOpusSession(
+    private val outputFile: File,
+    bitrate: Int,
+) : Closeable {
+    private val encoder = OpusEncoder(SAMPLE_RATE, CHANNELS, OpusApplication.OPUS_APPLICATION_AUDIO).apply {
+        setBitrate(bitrate.coerceIn(MIN_BITRATE, MAX_BITRATE))
+        setComplexity(COMPLEXITY)
+    }
+    private val preSkip = encoder.getLookahead().also {
+        require(it in 0..0xffff) { "Concentus returned an invalid Opus encoder delay ($it samples)." }
+    }
+    private val ogg = OggOpusWriter(outputFile).apply {
+        writeHeaders(preSkip)
+    }
 
-    fun encode(
-        pcmFile: File,
-        outputFile: File,
-        onProgress: (stage: String, progress: Double?) -> Unit,
-    ) {
-        require(pcmFile.isFile && pcmFile.length() >= 2L) {
-            "The converted PCM file is empty; there is no audio to encode."
-        }
-        require(pcmFile.length() % 2L == 0L) {
-            "The converted PCM file ends on a partial 16-bit sample."
-        }
+    private val pendingFrame = ShortArray(FRAME_SAMPLES)
+    private var pendingCount = 0
+    private val opusPacket = ByteArray(MAX_OPUS_PACKET_BYTES)
+    private var totalSamples = 0L
+    private var framesEncoded = 0L
+    private var closed = false
 
-        val totalSamples = pcmFile.length() / 2L
-        val encoder = OpusEncoder(SAMPLE_RATE, CHANNELS, OpusApplication.OPUS_APPLICATION_AUDIO)
-        encoder.setBitrate(BITRATE)
-        val preSkip = encoder.getLookahead()
-        require(preSkip in 0..0xffff) { "Concentus returned an invalid Opus encoder delay ($preSkip samples)." }
-
-        var samplesEncoded = 0L
-        var framesEncoded = 0L
-        var lastProgressAt = 0L
-        val pcmBytes = ByteArray(FRAME_SAMPLES * 2)
-        val pcmFrame = ShortArray(FRAME_SAMPLES)
-        val opusPacket = ByteArray(MAX_OPUS_PACKET_BYTES)
-
-        OggOpusWriter(outputFile).use { ogg ->
-            ogg.writeHeaders(preSkip)
-            BufferedInputStream(FileInputStream(pcmFile), 64 * 1024).use { input ->
-                while (samplesEncoded < totalSamples) {
-                    Arrays.fill(pcmFrame, 0.toShort())
-                    val validSamples = min(FRAME_SAMPLES.toLong(), totalSamples - samplesEncoded).toInt()
-                    val bytesToRead = validSamples * 2
-                    readFully(input, pcmBytes, bytesToRead)
-                    for (i in 0 until validSamples) {
-                        val low = pcmBytes[i * 2].toInt() and 0xff
-                        val high = pcmBytes[i * 2 + 1].toInt()
-                        pcmFrame[i] = ((high shl 8) or low).toShort()
-                    }
-
-                    val packetLength = encoder.encode(
-                        pcmFrame,
-                        0,
-                        FRAME_SAMPLES,
-                        opusPacket,
-                        0,
-                        opusPacket.size,
-                    )
-                    check(packetLength in 1..opusPacket.size) {
-                        "Concentus produced an invalid Opus packet length ($packetLength)."
-                    }
-                    val lastPacket = samplesEncoded + validSamples >= totalSamples
-                    samplesEncoded += validSamples.toLong()
-                    framesEncoded += 1L
-                    val packetGranule = if (lastPacket) {
-                        preSkip.toLong() + totalSamples
-                    } else {
-                        preSkip.toLong() + framesEncoded * FRAME_SAMPLES
-                    }
-                    ogg.writeAudioPacket(opusPacket.copyOf(packetLength), packetGranule, lastPacket)
-
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastProgressAt >= 180L || lastPacket) {
-                        val fraction = (samplesEncoded.toDouble() / totalSamples.toDouble()).coerceIn(0.0, 1.0)
-                        onProgress("Encoding Opus (software)", 0.68 + fraction * 0.29)
-                        lastProgressAt = now
-                    }
-                }
+    fun writeSamples(samples: ShortArray, count: Int) {
+        var offset = 0
+        while (offset < count) {
+            if (pendingCount == FRAME_SAMPLES) {
+                encodePendingFrame(isLast = false)
+                pendingCount = 0
             }
+            val take = min(FRAME_SAMPLES - pendingCount, count - offset)
+            System.arraycopy(samples, offset, pendingFrame, pendingCount, take)
+            pendingCount += take
+            totalSamples += take.toLong()
+            offset += take
         }
+    }
+
+    fun finish() {
+        require(totalSamples > 0L && pendingCount > 0) {
+            "No decoded audio samples were supplied to the software Opus encoder."
+        }
+        if (pendingCount < FRAME_SAMPLES) {
+            Arrays.fill(pendingFrame, pendingCount, FRAME_SAMPLES, 0.toShort())
+        }
+        encodePendingFrame(isLast = true)
+        pendingCount = 0
+        close()
         require(outputFile.isFile && outputFile.length() > 0L) {
             "The software Opus encoder did not produce an Ogg file."
         }
     }
 
-    private fun readFully(input: InputStream, buffer: ByteArray, length: Int) {
-        var offset = 0
-        while (offset < length) {
-            val count = input.read(buffer, offset, length - offset)
-            if (count < 0) throw IOException("The converted PCM file ended before all audio samples were read.")
-            if (count == 0) continue
-            offset += count
+    private fun encodePendingFrame(isLast: Boolean) {
+        val packetLength = encoder.encode(
+            pendingFrame,
+            0,
+            FRAME_SAMPLES,
+            opusPacket,
+            0,
+            opusPacket.size,
+        )
+        check(packetLength in 1..opusPacket.size) {
+            "Concentus produced an invalid Opus packet length ($packetLength)."
         }
+        framesEncoded += 1L
+        val packetGranule = if (isLast) {
+            preSkip.toLong() + totalSamples
+        } else {
+            preSkip.toLong() + framesEncoded * FRAME_SAMPLES
+        }
+        ogg.writeAudioPacket(opusPacket, packetLength, packetGranule, isLast)
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        ogg.close()
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 48_000
+        private const val CHANNELS = 1
+        private const val MIN_BITRATE = 16_000
+        private const val MAX_BITRATE = 96_000
+        private const val COMPLEXITY = 5
+        private const val FRAME_SAMPLES = SAMPLE_RATE / 50 // 20 ms (960 samples)
+        private const val MAX_OPUS_PACKET_BYTES = 1_275
     }
 }

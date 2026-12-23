@@ -9,10 +9,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 private var activePicker: AudioDocumentPicker? = null
 private var activeContextReady: CompletableDeferred<Context>? = null
 @Volatile private var activeConversionProgress: Map<String, Any?>? = null
+@Volatile private var activeCancellation: AtomicBoolean? = null
 
 @Suppress("unused")
 val customVoiceMessagesPlugin = plugin {
@@ -35,16 +37,38 @@ val customVoiceMessagesPlugin = plugin {
             val context = contextReady.await()
             val sourceUri = args.getOrNull(0) as? String
                 ?: throw IllegalArgumentException("A selected audio-file URI is required.")
+            val requestedBitrate = (args.getOrNull(1) as? Number)?.toInt()
+                ?: AudioTranscoder.DEFAULT_BITRATE
 
+            val cancelled = AtomicBoolean(false)
+            activeCancellation = cancelled
             activeConversionProgress = mapOf("stage" to "Starting conversion", "progress" to 0.0)
             try {
                 withContext(Dispatchers.IO) {
-                    AudioTranscoder.prepare(context, sourceUri) { stage, progress ->
+                    AudioTranscoder.prepare(
+                        context = context,
+                        source = sourceUri,
+                        bitrate = requestedBitrate,
+                        isCancelled = { cancelled.get() },
+                    ) { stage, progress ->
                         activeConversionProgress = mapOf("stage" to stage, "progress" to progress)
                     }
                 }
             } finally {
+                if (activeCancellation === cancelled) {
+                    activeCancellation = null
+                }
                 activeConversionProgress = null
+            }
+        }
+
+        registerNativeAsyncMethod("${manifest.id}.cancelPrepare") {
+            val token = activeCancellation
+            if (token != null) {
+                token.set(true)
+                true
+            } else {
+                false
             }
         }
 
@@ -66,6 +90,8 @@ val customVoiceMessagesPlugin = plugin {
     }
 
     stop {
+        activeCancellation?.set(true)
+        activeCancellation = null
         activePicker?.close()
         activePicker = null
         activeConversionProgress = null

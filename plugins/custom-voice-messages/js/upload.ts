@@ -31,54 +31,67 @@ const VOICE_MESSAGE_LOCATION = 'voice_message'
 const REACT_NATIVE_PLATFORM = 0
 
 export interface VoiceFile {
-  /** file:// or content:// URI of the Ogg Opus file. */
-  uri: string
-  filename: string
-  durationSecs: number
-  waveform: string
+	/** file:// or content:// URI of the Ogg Opus file. */
+	uri: string
+	filename: string
+	durationSecs: number
+	waveform: string
 }
 
 interface SendActions {
-  sendMessage(channelId: string, message: object, ...rest: unknown[]): unknown
-  getSendMessageOptionsForReply?(reply: unknown): Record<string, unknown> | undefined
+	sendMessage(channelId: string, message: object, ...rest: unknown[]): unknown
+	getSendMessageOptionsForReply?(
+		reply: unknown,
+	): Record<string, unknown> | undefined
 }
 
 interface UploadAttachmentStore {
-  getFirstUpload?(channelId: string, draftType: number): { constructor?: unknown } | undefined
-  getUploads?(channelId: string, draftType: number): Array<{ constructor?: unknown }> | undefined
+	getFirstUpload?(
+		channelId: string,
+		draftType: number,
+	): { constructor?: unknown } | undefined
+	getUploads?(
+		channelId: string,
+		draftType: number,
+	): Array<{ constructor?: unknown }> | undefined
 }
 
 interface PendingReplyStore {
-  getPendingReply?(channelId: string): unknown
+	getPendingReply?(channelId: string): unknown
 }
 
 interface CloudUploadInstance {
-  error?: unknown
-  status?: unknown
-  once?: (event: string, listener: () => void) => void
-  on?: (event: string, listener: () => void) => void
+	error?: unknown
+	status?: unknown
+	once?: (event: string, listener: () => void) => void
+	on?: (event: string, listener: () => void) => void
 }
 
-type CloudUploadClass = new (file: object, channelId: string) => CloudUploadInstance
+type CloudUploadClass = new (
+	file: object,
+	channelId: string,
+) => CloudUploadInstance
 
 function loaded(path: string): Record<string, unknown> | undefined {
-  try {
-    return lookupModuleWithImportedPath<Record<string, unknown>>(path)?.[0]
-  } catch {
-    return undefined
-  }
+	try {
+		return lookupModuleWithImportedPath<Record<string, unknown>>(path)?.[0]
+	} catch {
+		return undefined
+	}
 }
 
 function byProps<T extends Record<string, unknown>>(
-  ...props: [keyof T & string, ...Array<keyof T & string>]
+	...props: [keyof T & string, ...Array<keyof T & string>]
 ): T | undefined {
-  try {
-    const [first, ...rest] = props
-    const mod = lookupModule(withProps<T>(first, ...rest))?.[0] as (T & { default?: T }) | undefined
-    return mod && typeof mod[first] !== 'undefined' ? mod : mod?.default
-  } catch {
-    return undefined
-  }
+	try {
+		const [first, ...rest] = props
+		const mod = lookupModule(withProps<T>(first, ...rest))?.[0] as
+			| (T & { default?: T })
+			| undefined
+		return mod && typeof mod[first] !== 'undefined' ? mod : mod?.default
+	} catch {
+		return undefined
+	}
 }
 
 /** A channel id no real channel has, so the probe's upload never shows in a message box. */
@@ -93,73 +106,87 @@ let probed: CloudUploadClass | undefined
  * cleared again. Nothing is uploaded: the draft is never sent.
  */
 function probeCloudUpload(): CloudUploadClass | undefined {
-  if (probed) return probed
-  const store = Stores.UploadAttachmentStore as UploadAttachmentStore | undefined
-  if (typeof Dispatcher?.dispatch !== 'function' || !store) return undefined
-  try {
-    Dispatcher.dispatch({
-      type: 'UPLOAD_ATTACHMENT_ADD_FILES',
-      channelId: PROBE_CHANNEL,
-      draftType: PROBE_DRAFT,
-      files: [{
-        id: `custom-voice-messages-probe-${Date.now()}`,
-        uri: 'file:///custom-voice-messages-probe.ogg',
-        originalUri: 'file:///custom-voice-messages-probe.ogg',
-        mimeType: 'audio/ogg',
-        filename: 'custom-voice-messages-probe.ogg',
-        platform: REACT_NATIVE_PLATFORM,
-      }],
-    })
-    const upload =
-      store.getFirstUpload?.(PROBE_CHANNEL, PROBE_DRAFT) ??
-      store.getUploads?.(PROBE_CHANNEL, PROBE_DRAFT)?.[0]
-    const found = upload?.constructor
-    if (typeof found === 'function' && found !== Object) probed = found as CloudUploadClass
-  } finally {
-    try {
-      Dispatcher.dispatch({
-        type: 'UPLOAD_ATTACHMENT_CLEAR_ALL_FILES',
-        channelId: PROBE_CHANNEL,
-        draftType: PROBE_DRAFT,
-      })
-    } catch {
-      // Nothing to clear.
-    }
-  }
-  return probed
+	if (probed) return probed
+	const store = Stores.UploadAttachmentStore as
+		| UploadAttachmentStore
+		| undefined
+	if (typeof Dispatcher?.dispatch !== 'function' || !store) return undefined
+	try {
+		Dispatcher.dispatch({
+			type: 'UPLOAD_ATTACHMENT_ADD_FILES',
+			channelId: PROBE_CHANNEL,
+			draftType: PROBE_DRAFT,
+			files: [
+				{
+					id: `custom-voice-messages-probe-${Date.now()}`,
+					uri: 'file:///custom-voice-messages-probe.ogg',
+					originalUri: 'file:///custom-voice-messages-probe.ogg',
+					mimeType: 'audio/ogg',
+					filename: 'custom-voice-messages-probe.ogg',
+					platform: REACT_NATIVE_PLATFORM,
+				},
+			],
+		})
+		const upload =
+			store.getFirstUpload?.(PROBE_CHANNEL, PROBE_DRAFT) ??
+			store.getUploads?.(PROBE_CHANNEL, PROBE_DRAFT)?.[0]
+		const found = upload?.constructor
+		if (typeof found === 'function' && found !== Object)
+			probed = found as CloudUploadClass
+	} finally {
+		try {
+			Dispatcher.dispatch({
+				type: 'UPLOAD_ATTACHMENT_CLEAR_ALL_FILES',
+				channelId: PROBE_CHANNEL,
+				draftType: PROBE_DRAFT,
+			})
+		} catch {
+			// Nothing to clear.
+		}
+	}
+	return probed
 }
 
 function cloudUploadClass(): CloudUploadClass | undefined {
-  const mod =
-    loaded(CLOUD_UPLOAD) ??
-    byProps<{ CloudUpload: unknown; CloudUploadStatus: unknown }>('CloudUpload', 'CloudUploadStatus')
-  const found =
-    mod?.CloudUpload ??
-    (mod as { default?: { CloudUpload?: unknown } } | undefined)?.default?.CloudUpload
-  return typeof found === 'function' ? found as CloudUploadClass : probeCloudUpload()
+	const mod =
+		loaded(CLOUD_UPLOAD) ??
+		byProps<{ CloudUpload: unknown; CloudUploadStatus: unknown }>(
+			'CloudUpload',
+			'CloudUploadStatus',
+		)
+	const found =
+		mod?.CloudUpload ??
+		(mod as { default?: { CloudUpload?: unknown } } | undefined)?.default
+			?.CloudUpload
+	return typeof found === 'function'
+		? (found as CloudUploadClass)
+		: probeCloudUpload()
 }
 
 function constant(group: string, key: string, fallback: unknown): unknown {
-  const value = byProps<Record<string, Record<string, unknown> | undefined>>(group)?.[group]?.[key]
-  return value !== undefined ? value : fallback
+	const value =
+		byProps<Record<string, Record<string, unknown> | undefined>>(group)?.[
+			group
+		]?.[key]
+	return value !== undefined ? value : fallback
 }
 
 function describe(what: string, ...parts: unknown[]): Error {
-  const text = parts
-    .filter(part => part !== undefined && part !== null && part !== '')
-    .map(part => {
-      if (part instanceof Error) return part.message
-      if (typeof part === 'object') {
-        try {
-          return JSON.stringify(part)
-        } catch {
-          return String(part)
-        }
-      }
-      return String(part)
-    })
-    .join(' · ')
-  return new Error(`${what}: ${text || 'no details'}`)
+	const text = parts
+		.filter(part => part !== undefined && part !== null && part !== '')
+		.map(part => {
+			if (part instanceof Error) return part.message
+			if (typeof part === 'object') {
+				try {
+					return JSON.stringify(part)
+				} catch {
+					return String(part)
+				}
+			}
+			return String(part)
+		})
+		.join(' · ')
+	return new Error(`${what}: ${text || 'no details'}`)
 }
 
 /**
@@ -169,75 +196,106 @@ function describe(what: string, ...parts: unknown[]): Error {
  * send error. It never sends again: a failed message stays in the channel with Discord's own
  * retry, so keep the file until the promise resolves.
  */
-export function sendVoiceMessage(channelId: string, file: VoiceFile): Promise<void> {
-  const CloudUpload = cloudUploadClass()
-  if (typeof CloudUpload !== 'function') throw new Error("Couldn't find Discord's uploader.")
-  const actions = byProps<SendActions & Record<string, unknown>>('sendMessage', 'receiveMessage')
-  if (typeof actions?.sendMessage !== 'function') throw new Error("Couldn't find Discord's send function.")
+export function sendVoiceMessage(
+	channelId: string,
+	file: VoiceFile,
+): Promise<void> {
+	const CloudUpload = cloudUploadClass()
+	if (typeof CloudUpload !== 'function')
+		throw new Error("Couldn't find Discord's uploader.")
+	const actions = byProps<SendActions & Record<string, unknown>>(
+		'sendMessage',
+		'receiveMessage',
+	)
+	if (typeof actions?.sendMessage !== 'function')
+		throw new Error("Couldn't find Discord's send function.")
 
-  const platform = (loaded(UPLOAD_PLATFORM)?.UploadPlatform as { REACT_NATIVE?: unknown } | undefined)
-    ?.REACT_NATIVE
-  const upload = new CloudUpload(
-    {
-      uri: file.uri,
-      originalUri: file.uri,
-      mimeType: 'audio/ogg',
-      filename: file.filename,
-      platform: typeof platform === 'number' ? platform : REACT_NATIVE_PLATFORM,
-      durationSecs: file.durationSecs,
-      waveform: file.waveform,
-    },
-    channelId,
-  )
+	const platform =
+		(
+			loaded(UPLOAD_PLATFORM)?.UploadPlatform as
+				| { REACT_NATIVE?: unknown }
+				| undefined
+		)?.REACT_NATIVE ??
+		byProps<{ UploadPlatform?: { REACT_NATIVE?: unknown } }>('UploadPlatform')
+			?.UploadPlatform?.REACT_NATIVE
+	const upload = new CloudUpload(
+		{
+			uri: file.uri,
+			originalUri: file.uri,
+			mimeType: 'audio/ogg',
+			filename: file.filename,
+			platform: typeof platform === 'number' ? platform : REACT_NATIVE_PLATFORM,
+			durationSecs: file.durationSecs,
+			waveform: file.waveform,
+		},
+		channelId,
+	)
 
-  const reply = (Stores.PendingReplyStore as PendingReplyStore | undefined)?.getPendingReply?.(channelId)
-  const replyOptions =
-    reply && typeof actions.getSendMessageOptionsForReply === 'function'
-      ? actions.getSendMessageOptionsForReply(reply) ?? {}
-      : {}
+	const reply = (
+		Stores.PendingReplyStore as PendingReplyStore | undefined
+	)?.getPendingReply?.(channelId)
+	const replyOptions =
+		reply && typeof actions.getSendMessageOptionsForReply === 'function'
+			? (actions.getSendMessageOptionsForReply(reply) ?? {})
+			: {}
 
-  const delivery = new Promise<void>((resolve, reject) => {
-    let settled = false
-    const settle = (error?: unknown) => {
-      if (settled) return
-      settled = true
-      if (error === undefined) resolve()
-      else reject(error)
-    }
+	const delivery = new Promise<void>((resolve, reject) => {
+		let settled = false
+		const settle = (error?: unknown) => {
+			if (settled) return
+			settled = true
+			if (error === undefined) resolve()
+			else reject(error)
+		}
 
-    const listen = upload.once ?? upload.on
-    if (typeof listen === 'function') {
-      listen.call(upload, 'error', () => settle(describe('Upload failed', upload.error, upload.status)))
-    }
+		const listen = upload.once ?? upload.on
+		if (typeof listen === 'function') {
+			listen.call(upload, 'error', () =>
+				settle(describe('Upload failed', upload.error, upload.status)),
+			)
+		}
 
-    const sent = actions.sendMessage(
-      channelId,
-      { content: '', tts: false, invalidEmojis: [], validNonShortcutEmojis: [] },
-      undefined,
-      {
-        flags: constant('MessageFlags', 'IS_VOICE_MESSAGE', IS_VOICE_MESSAGE),
-        location: constant('MessageSendLocation', 'VOICE_MESSAGE', VOICE_MESSAGE_LOCATION),
-        attachmentsToUpload: [upload],
-        // Discord calls it with (file, code, reason).
-        onAttachmentUploadError: (_file: unknown, code: unknown, reason: unknown) =>
-          settle(describe('Upload failed', code, reason)),
-        ...replyOptions,
-      },
-    )
-    Promise.resolve(sent).then(
-      () => settle(),
-      error => settle(error ?? new Error('Discord did not send the message.')),
-    )
-  })
+		const sent = actions.sendMessage(
+			channelId,
+			{
+				content: '',
+				tts: false,
+				invalidEmojis: [],
+				validNonShortcutEmojis: [],
+			},
+			undefined,
+			{
+				flags: constant('MessageFlags', 'IS_VOICE_MESSAGE', IS_VOICE_MESSAGE),
+				location: constant(
+					'MessageSendLocation',
+					'VOICE_MESSAGE',
+					VOICE_MESSAGE_LOCATION,
+				),
+				attachmentsToUpload: [upload],
+				// Discord calls it with (file, code, reason).
+				onAttachmentUploadError: (
+					_file: unknown,
+					code: unknown,
+					reason: unknown,
+				) => settle(describe('Upload failed', code, reason)),
+				...replyOptions,
+			},
+		)
+		Promise.resolve(sent).then(
+			() => settle(),
+			error => settle(error ?? new Error('Discord did not send the message.')),
+		)
+	})
 
-  if (reply) {
-    try {
-      byProps<{ deletePendingReply?: (channelId: string) => void }>('deletePendingReply')
-        ?.deletePendingReply?.(channelId)
-    } catch {
-      // The reply bar just stays.
-    }
-  }
+	if (reply) {
+		try {
+			byProps<{ deletePendingReply?: (channelId: string) => void }>(
+				'deletePendingReply',
+			)?.deletePendingReply?.(channelId)
+		} catch {
+			// The reply bar just stays.
+		}
+	}
 
-  return delivery
+	return delivery
 }
