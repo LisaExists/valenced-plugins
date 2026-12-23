@@ -15,7 +15,7 @@
       ],
       "icon": "MicrophoneIcon",
       "channels": {
-        "latest": "1.1.13"
+        "latest": "1.2.0"
       },
       "versions": {
         "1.0.0": {
@@ -96,6 +96,22 @@
             },
             "discord": {
               "version": "*"
+            }
+          }
+        },
+        "1.2.0": {
+          "url": "https://lisaexists.github.io/valenced-plugins/pool/lisaexists.custom-voice-messages@1.2.0.zip",
+          "sha256": "2701e48d8c5620dc6f4e210a05b828db18b431b8d28209acd86f8e593e331cd2",
+          "size": 54634,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=357.17"
+            },
+            "rosie.toast-api": {
+              "version": ">=1 <2"
             }
           }
         }
